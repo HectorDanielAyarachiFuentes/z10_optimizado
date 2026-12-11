@@ -1,0 +1,32 @@
+EVGA Z10 Optimizado (Aplicacion Completa Portable)
+===================================================
+
+Si copias esta carpeta a otra PC (o la mueves a otra ruta):
+1. Haz doble clic en "Configurar_en_esta_PC.bat" (no requiere Python instalado ni Administrador).
+   Esto actualiza los accesos directos (.lnk), desbloquea archivos copiados, crea la carpeta
+   de configuracion de EVGA y registra el inicio automatico en Windows.
+2. Tambien puedes abrir el LCD directo con "lcd\iniciar_lcd.bat" o la app con "app\EVGA.exe".
+
+Estructura de la carpeta:
+- Configurar_en_esta_PC.bat : Configura el acceso directo, AppData e inicio automatico en cualquier PC.
+- EVGA Z10 Optimizado.lnk   : Inicia el LCD optimizado + hid.exe y abre EVGA Unleash en espanol.
+- app\                      : Aplicacion EVGA Unleash portable, DLLs, skins e idiomas:
+    * app\Lan\Skin_Spanish.ini : Traduccion al espanol.
+- lcd\                      : Controlador LCD (160x32 px) con icono Z10 en la bandeja:
+    * z10_lcd.pyw           : Reloj grande, fecha en espanol, CPU %, GPU temp/uso, RAM % y red.
+    * z10_config.json       : Configuracion del estilo del LCD.
+    * iniciar_lcd.bat       : Inicia z10_lcd.pyw con el Python portable incluido (sin consola).
+    * runtime\              : Python portable aislado (no requiere instalar Python en otra PC).
+- herramientas\             :
+    * instalar_espanol_admin.bat : (Opcional, Administrador) Solo si EVGA estaba instalado en
+      C:\Program Files (x86)\EVGA\EVGA Unleash Keyboard Tuning Utility.
+- respaldo\                 : Copias .bak originales e idiomas antiguos sin uso.
+
+Uso rapido del icono Z10 en la bandeja:
+- Clic derecho -> Cambiar estilo del LCD / Abrir EVGA Unleash / Refrescar LCD / Salir.
+- Doble clic   -> Abre EVGA Unleash.
+
+Consejo si abres EVGA.exe en otra PC:
+  Si la interfaz abre en ingles la primera vez, cambia el idioma a Espanol dentro de EVGA.exe.
+  En la pestana GESTOR LCD -> APLICACION, selecciona "Z10 LCD OPTIMIZADO" y pulsa APPLY
+  para que hid.exe no sobrescriba el reloj/estadisticas del LCD.
