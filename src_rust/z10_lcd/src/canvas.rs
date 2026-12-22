@@ -970,3 +970,158 @@ pub fn render_frame_bands(
 
     canvas.bands
 }
+
+fn normalize_emoticons(raw: &str) -> String {
+    let mut s = raw
+        .replace("<3", "♥")
+        .replace(":-)", "☺")
+        .replace(":)", "☺")
+        .replace(":D", "☺")
+        .replace(":-(", "☹")
+        .replace(":(", "☹");
+    if s.trim().is_empty() {
+        s = "¡FELIZ NAVIDAD! ★".to_string();
+    }
+    s
+}
+
+fn wrap_lines(text: &str, max_chars: usize) -> Vec<String> {
+    let mut lines = Vec::new();
+    for para in text.split('\n') {
+        let p = para.trim();
+        if p.is_empty() {
+            continue;
+        }
+        if p.chars().count() <= max_chars {
+            lines.push(p.to_string());
+            continue;
+        }
+        let mut cur = String::new();
+        for word in p.split_whitespace() {
+            let wlen = word.chars().count();
+            let clen = cur.chars().count();
+            if clen == 0 {
+                if wlen <= max_chars {
+                    cur.push_str(word);
+                } else {
+                    let mut chunk = String::new();
+                    for ch in word.chars() {
+                        if chunk.chars().count() >= max_chars {
+                            lines.push(std::mem::take(&mut chunk));
+                        }
+                        chunk.push(ch);
+                    }
+                    cur = chunk;
+                }
+            } else if clen + 1 + wlen <= max_chars {
+                cur.push(' ');
+                cur.push_str(word);
+            } else {
+                lines.push(std::mem::take(&mut cur));
+                cur.push_str(word);
+            }
+        }
+        if !cur.is_empty() {
+            lines.push(cur);
+        }
+    }
+    if lines.is_empty() {
+        lines.push("EVGA Z10".to_string());
+    }
+    lines
+}
+
+fn render_custom_text(canvas: &mut Z10Canvas, raw_text: &str, mode: &str, now: &SYSTEMTIME) {
+    let text = normalize_emoticons(raw_text);
+    let phase = (now.wSecond as i32) & 1;
+
+    if mode == "static" {
+        // Clean static signboard
+        canvas.draw_rect(1, 1, 158, 30);
+        for &(cx, cy) in &[(3, 3), (156, 3), (3, 28), (156, 28)] {
+            canvas.set_pixel(cx, cy, true);
+        }
+        let lines = wrap_lines(&text, 24);
+        let n = lines.len().min(3);
+        let total_h = (n as i32) * 9 - 2;
+        let start_y = 16 - (total_h / 2);
+        for (i, line) in lines.iter().take(3).enumerate() {
+            let w = (line.chars().count() as i32) * 6 - 1;
+            let x = (80 - w / 2).max(4);
+            let y = start_y + (i as i32) * 9;
+            canvas.blit_text_clipped(x, y, line, 4, 155);
+        }
+        return;
+    }
+
+    // "retro50": 1950s Diner / Cinema Marquee aesthetic
+    // Outer double beveled border
+    canvas.draw_hline(3, 156, 0);
+    canvas.draw_hline(3, 156, 31);
+    canvas.draw_vline(0, 3, 28);
+    canvas.draw_vline(159, 3, 28);
+    canvas.set_pixel(1, 2, true); canvas.set_pixel(2, 1, true);
+    canvas.set_pixel(158, 2, true); canvas.set_pixel(157, 1, true);
+    canvas.set_pixel(1, 29, true); canvas.set_pixel(2, 30, true);
+    canvas.set_pixel(158, 29, true); canvas.set_pixel(157, 30, true);
+
+    // Alternating 1950s marquee bulbs along top & bottom
+    for bx in (6..=153).step_by(6) {
+        let on_top = ((bx / 6) + phase) % 2 == 0;
+        if on_top {
+            canvas.fill_rect(bx, 2, bx + 1, 3, true);
+        } else {
+            canvas.set_pixel(bx, 2, true);
+        }
+        let on_bot = ((bx / 6) + 1 - phase) % 2 == 0;
+        if on_bot {
+            canvas.fill_rect(bx, 28, bx + 1, 29, true);
+        } else {
+            canvas.set_pixel(bx, 29, true);
+        }
+    }
+    // Inner retro divider lines
+    canvas.draw_hline(4, 155, 5);
+    canvas.draw_hline(4, 155, 26);
+
+    // Side retro diamonds
+    canvas.set_pixel(3, 15, true); canvas.set_pixel(3, 16, true);
+    canvas.set_pixel(4, 14, true); canvas.set_pixel(4, 17, true);
+    canvas.set_pixel(156, 15, true); canvas.set_pixel(156, 16, true);
+    canvas.set_pixel(155, 14, true); canvas.set_pixel(155, 17, true);
+
+    let single_line = text.replace('\n', " ");
+    let char_len = single_line.chars().count() as i32;
+
+    if !text.contains('\n') && char_len <= 12 {
+        // Big 2x retro block letters centered!
+        let w2 = char_len * 12 - 2;
+        let x0 = (80 - w2 / 2).max(6);
+        canvas.blit_text_2x(x0, 9, &single_line, 6, 153);
+    } else if text.contains('\n') {
+        let lines = wrap_lines(&text, 24);
+        let n = lines.len().min(2);
+        let start_y = if n == 1 { 12 } else { 8 };
+        for (i, line) in lines.iter().take(2).enumerate() {
+            let w = (line.chars().count() as i32) * 6 - 1;
+            let x = (80 - w / 2).max(6);
+            canvas.blit_text_clipped(x, start_y + (i as i32) * 9, line, 6, 153);
+        }
+    } else if char_len <= 24 {
+        // Centered 1x text with retro star flourishes
+        let w = char_len * 6 - 1;
+        let x = (80 - w / 2).max(6);
+        canvas.blit_text_clipped(x, 12, &single_line, 6, 153);
+    } else {
+        // Smooth 1950s marquee scroll for long messages
+        let gap_txt = format!("  ★  {}  ★  ", single_line);
+        let msg_w = (gap_txt.chars().count() as i32) * 6;
+        let tick = ((now.wMinute as i32) * 60 + (now.wSecond as i32)) * 12;
+        let offset = tick % msg_w.max(1);
+        let mut sx = 6 - offset;
+        while sx < 154 {
+            canvas.blit_text_clipped(sx, 12, &gap_txt, 6, 153);
+            sx += msg_w;
+        }
+    }
+}

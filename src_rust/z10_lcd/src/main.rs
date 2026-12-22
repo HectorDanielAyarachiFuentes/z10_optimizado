@@ -82,6 +82,8 @@ fn run_once(style_override: Option<String>) {
         &now,
         &st,
         cfg.use_12h,
+        &cfg.custom_text,
+        &cfg.custom_text_mode,
         &cpu_hist,
         &gpu_hist,
         &net_hist,
@@ -183,7 +185,7 @@ fn run_daemon() {
 
     loop {
         pump_messages();
-        let (running, auto_game, style, game_style, use_12h) = {
+        let (running, auto_game, style, game_style, use_12h, custom_text, custom_mode) = {
             let s = st_rc.borrow();
             (
                 s.running,
@@ -191,6 +193,8 @@ fn run_daemon() {
                 s.cfg.style.clone(),
                 s.cfg.game_style.clone(),
                 s.cfg.use_12h,
+                s.cfg.custom_text.clone(),
+                s.cfg.custom_text_mode.clone(),
             )
         };
         if !running
@@ -229,6 +233,8 @@ fn run_daemon() {
                     &now,
                     &eff_style,
                     use_12h,
+                    &custom_text,
+                    &custom_mode,
                     &ch,
                     &gh,
                     &nh,
@@ -283,6 +289,8 @@ fn run_daemon() {
             &now,
             &eff_style,
             use_12h,
+            &custom_text,
+            &custom_mode,
             &ch,
             &gh,
             &nh,

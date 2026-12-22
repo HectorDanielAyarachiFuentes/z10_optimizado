@@ -11,9 +11,9 @@ use windows_sys::Win32::Foundation::{
     CloseHandle, GetLastError, HANDLE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM,
 };
 use windows_sys::Win32::Graphics::Gdi::{
-    BeginPaint, ClientToScreen, EndPaint, InvalidateRect, SetBrushOrgEx, SetStretchBltMode,
-    StretchDIBits, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HALFTONE, PAINTSTRUCT,
-    SRCCOPY,
+    BeginPaint, ClientToScreen, EndPaint, GetStockObject, InvalidateRect, SetBrushOrgEx,
+    SetStretchBltMode, StretchDIBits, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DEFAULT_GUI_FONT,
+    DIB_RGB_COLORS, HALFTONE, PAINTSTRUCT, SRCCOPY,
 };
 use windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -21,6 +21,7 @@ use windows_sys::Win32::System::Registry::{
     RegCloseKey, RegDeleteValueW, RegOpenKeyExW, HKEY_CURRENT_USER, KEY_SET_VALUE,
 };
 use windows_sys::Win32::System::Threading::{CreateMutexW, OpenProcess, PROCESS_VM_READ};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::SetFocus;
 use windows_sys::Win32::UI::Shell::{
     ShellExecuteW, Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE,
     NOTIFYICONDATAW,
@@ -28,13 +29,16 @@ use windows_sys::Win32::UI::Shell::{
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyMenu,
     DestroyWindow, EnumChildWindows, FindWindowW, GetClientRect, GetCursorPos, GetSystemMetrics,
-    GetWindow, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible, LoadImageW,
-    PostMessageW, PrivateExtractIconsW, RegisterClassExW, SetForegroundWindow, SetProcessDPIAware,
-    SetWindowPos, ShowWindow, TrackPopupMenu, GW_HWNDPREV, HICON, IMAGE_ICON, LR_LOADFROMFILE,
-    MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, SM_CXSMICON,
-    SM_CYSMICON, SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_RESTORE, SW_SHOW, TPM_BOTTOMALIGN,
-    TPM_RETURNCMD, WM_ERASEBKGND, WM_LBUTTONDBLCLK, WM_MBUTTONUP, WM_PAINT, WM_RBUTTONUP,
-    WNDCLASSEXW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
+    GetWindow, GetWindowRect, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId,
+    IsIconic, IsWindowVisible, LoadImageW, PostMessageW, PrivateExtractIconsW, RegisterClassExW,
+    SendMessageW, SetForegroundWindow, SetProcessDPIAware, SetWindowPos,
+    SetWindowTextW, ShowWindow, TrackPopupMenu, GW_HWNDPREV, HICON, IMAGE_ICON, LR_LOADFROMFILE,
+    MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, SM_CXSCREEN,
+    SM_CXSMICON, SM_CYSCREEN, SM_CYSMICON, SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_RESTORE, SW_SHOW,
+    TPM_BOTTOMALIGN, TPM_RETURNCMD, WM_CLOSE, WM_COMMAND, WM_ERASEBKGND, WM_LBUTTONDBLCLK,
+    WM_MBUTTONUP, WM_PAINT, WM_RBUTTONUP, WM_SETFONT, WNDCLASSEXW, WS_BORDER, WS_CAPTION,
+    WS_CHILD, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_OVERLAPPED, WS_POPUP,
+    WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
 };
 
 use crate::config::{
@@ -49,6 +53,7 @@ const ID_CLOSE_EVGA: u32 = 1004;
 const ID_NEXT_STYLE: u32 = 1005;
 const ID_AUTO_GAME: u32 = 1006;
 const ID_TOGGLE_12H: u32 = 1007;
+const ID_EDIT_TEXT: u32 = 1008;
 const ID_STYLE_BASE: u32 = 2000;
 const ID_GAME_STYLE_BASE: u32 = 2100;
 
@@ -286,6 +291,12 @@ fn show_tray_menu(hwnd: HWND, st_rc: &Rc<RefCell<AppState>>) {
         );
         AppendMenuW(
             hmenu,
+            MF_STRING,
+            ID_EDIT_TEXT as usize,
+            to_wide("Editar texto personalizado (Retro 50s)...").as_ptr(),
+        );
+        AppendMenuW(
+            hmenu,
             if use_12h { MF_CHECKED } else { MF_UNCHECKED },
             ID_TOGGLE_12H as usize,
             to_wide("Reloj formato 12h (AM/PM)").as_ptr(),
@@ -360,6 +371,11 @@ fn show_tray_menu(hwnd: HWND, st_rc: &Rc<RefCell<AppState>>) {
         DestroyMenu(hmenu);
 
         let mut s = st_rc.borrow_mut();
+        if cmd == ID_EDIT_TEXT {
+            drop(s);
+            open_text_editor_dialog(st_rc);
+            return;
+        }
         if cmd >= ID_STYLE_BASE && cmd < ID_STYLE_BASE + STYLE_SPECS.len() as u32 {
             let new_key = STYLE_SPECS[(cmd - ID_STYLE_BASE) as usize].0;
             if new_key != s.cfg.style {
@@ -957,5 +973,284 @@ impl Drop for EvgaLcdPreview {
             unsafe { DestroyWindow(self.hwnd) };
             self.hwnd = null_mut();
         }
+    }
+}
+
+struct TextEditorCtx {
+    hwnd: HWND,
+    edit_hwnd: HWND,
+    radio_retro: HWND,
+    radio_static: HWND,
+    st_rc: Rc<RefCell<AppState>>,
+}
+
+thread_local! {
+    static TEXT_EDITOR: RefCell<Option<TextEditorCtx>> = const { RefCell::new(None) };
+    static TEXT_EDITOR_REG: RefCell<bool> = const { RefCell::new(false) };
+}
+
+const IDC_EDIT_BOX: u16 = 3001;
+const IDC_RADIO_RETRO: u16 = 3002;
+const IDC_RADIO_STATIC: u16 = 3003;
+const IDC_BTN_SAVE: u16 = 3004;
+const IDC_BTN_CANCEL: u16 = 3005;
+const IDC_EMO_BASE: u16 = 3010;
+const EMOTICON_BTNS: &[&str] = &["★", "♥", "☺", "❄", "♪", "☀", "♦", "¡!"];
+
+unsafe extern "system" fn text_editor_wndproc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    if msg == WM_COMMAND {
+        let ctrl_id = (wparam as usize & 0xFFFF) as u16;
+        let notif = ((wparam as usize >> 16) & 0xFFFF) as u16;
+        if notif == 0 {
+            if ctrl_id == IDC_BTN_CANCEL {
+                DestroyWindow(hwnd);
+                return 0;
+            }
+            if ctrl_id == IDC_BTN_SAVE {
+                TEXT_EDITOR.with(|cell| {
+                    if let Some(ref ctx) = *cell.borrow() {
+                        let len = GetWindowTextLengthW(ctx.edit_hwnd);
+                        let mut buf = vec![0u16; (len as usize) + 2];
+                        let got = GetWindowTextW(ctx.edit_hwnd, buf.as_mut_ptr(), buf.len() as i32);
+                        let raw = String::from_utf16_lossy(&buf[..got.max(0) as usize])
+                            .replace("\r\n", "\n");
+                        let bm_getcheck = 0x00F0u32;
+                        let is_retro = SendMessageW(ctx.radio_retro, bm_getcheck, 0, 0) == 1;
+                        let mut s = ctx.st_rc.borrow_mut();
+                        s.cfg.custom_text = if raw.trim().is_empty() {
+                            "¡FELIZ NAVIDAD! ★".to_string()
+                        } else {
+                            raw
+                        };
+                        s.cfg.custom_text_mode = if is_retro {
+                            "retro50".to_string()
+                        } else {
+                            "static".to_string()
+                        };
+                        s.cfg.style = "custom_text".to_string();
+                        s.persist();
+                        s.force_refresh = true;
+                    }
+                });
+                DestroyWindow(hwnd);
+                return 0;
+            }
+            if ctrl_id >= IDC_EMO_BASE && ctrl_id < IDC_EMO_BASE + (EMOTICON_BTNS.len() as u16) {
+                let sym = EMOTICON_BTNS[(ctrl_id - IDC_EMO_BASE) as usize];
+                TEXT_EDITOR.with(|cell| {
+                    if let Some(ref ctx) = *cell.borrow() {
+                        let len = GetWindowTextLengthW(ctx.edit_hwnd);
+                        let mut buf = vec![0u16; (len as usize) + 2];
+                        let got = GetWindowTextW(ctx.edit_hwnd, buf.as_mut_ptr(), buf.len() as i32);
+                        let mut cur = String::from_utf16_lossy(&buf[..got.max(0) as usize]);
+                        cur.push_str(sym);
+                        SetWindowTextW(ctx.edit_hwnd, to_wide(&cur).as_ptr());
+                        SetFocus(ctx.edit_hwnd);
+                    }
+                });
+                return 0;
+            }
+        }
+    } else if msg == WM_CLOSE {
+        DestroyWindow(hwnd);
+        return 0;
+    } else if msg == 0x0002 {
+        // WM_DESTROY
+        TEXT_EDITOR.with(|cell| {
+            *cell.borrow_mut() = None;
+        });
+        return 0;
+    }
+    DefWindowProcW(hwnd, msg, wparam, lparam)
+}
+
+pub fn open_text_editor_dialog(st_rc: &Rc<RefCell<AppState>>) {
+    unsafe {
+        let existing = TEXT_EDITOR.with(|cell| cell.borrow().as_ref().map(|c| c.hwnd));
+        if let Some(hwnd) = existing {
+            if IsWindowVisible(hwnd) != 0 {
+                SetForegroundWindow(hwnd);
+                return;
+            }
+        }
+
+        let hinst = GetModuleHandleW(null());
+        let cls = to_wide("Z10TextEditorCls");
+        TEXT_EDITOR_REG.with(|reg| {
+            if !*reg.borrow() {
+                let wc = WNDCLASSEXW {
+                    cbSize: size_of::<WNDCLASSEXW>() as u32,
+                    style: 0,
+                    lpfnWndProc: Some(text_editor_wndproc),
+                    cbClsExtra: 0,
+                    cbWndExtra: 0,
+                    hInstance: hinst,
+                    hIcon: null_mut(),
+                    hCursor: null_mut(),
+                    hbrBackground: 16isize as *mut c_void, // COLOR_BTNFACE + 1
+                    lpszMenuName: null(),
+                    lpszClassName: cls.as_ptr(),
+                    hIconSm: null_mut(),
+                };
+                RegisterClassExW(&wc);
+                *reg.borrow_mut() = true;
+            }
+        });
+
+        let w = 420;
+        let h = 250;
+        let sx = GetSystemMetrics(SM_CXSCREEN);
+        let sy = GetSystemMetrics(SM_CYSCREEN);
+        let x = (sx - w) / 2;
+        let y = (sy - h) / 2;
+
+        let hwnd = CreateWindowExW(
+            0,
+            cls.as_ptr(),
+            to_wide("EVGA Z10 - Texto Personalizado (Retro 50s)").as_ptr(),
+            WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
+            x,
+            y,
+            w,
+            h,
+            null_mut(),
+            null_mut(),
+            hinst,
+            null(),
+        );
+        if hwnd.is_null() {
+            return;
+        }
+
+        let hfont = GetStockObject(DEFAULT_GUI_FONT as i32) as usize;
+        let (cur_text, is_retro) = {
+            let s = st_rc.borrow();
+            (
+                s.cfg.custom_text.replace('\n', "\r\n"),
+                s.cfg.custom_text_mode != "static",
+            )
+        };
+
+        let mk_ctrl = |class: &str, text: &str, style: u32, cx: i32, cy: i32, cw: i32, ch: i32, id: usize| -> HWND {
+            let c = CreateWindowExW(
+                0,
+                to_wide(class).as_ptr(),
+                to_wide(text).as_ptr(),
+                WS_CHILD | WS_VISIBLE | style,
+                cx,
+                cy,
+                cw,
+                ch,
+                hwnd,
+                id as *mut c_void,
+                hinst,
+                null(),
+            );
+            if !c.is_null() && hfont != 0 {
+                SendMessageW(c, WM_SETFONT, hfont, 1);
+            }
+            c
+        };
+
+        mk_ctrl(
+            "STATIC",
+            "Escribe tu nombre, mensaje o emoticones (:), <3, ★, ♥):",
+            0,
+            14,
+            12,
+            380,
+            18,
+            0,
+        );
+
+        // ES_MULTILINE (0x0004) | ES_AUTOVSCROLL (0x0040) | ES_AUTOHSCROLL (0x0080)
+        let edit_hwnd = mk_ctrl(
+            "EDIT",
+            &cur_text,
+            WS_BORDER | WS_TABSTOP | 0x0004 | 0x0040 | 0x0080,
+            14,
+            34,
+            378,
+            52,
+            IDC_EDIT_BOX as usize,
+        );
+
+        mk_ctrl("STATIC", "Insertar emoticón:", 0, 14, 94, 110, 18, 0);
+        for (i, &sym) in EMOTICON_BTNS.iter().enumerate() {
+            mk_ctrl(
+                "BUTTON",
+                sym,
+                WS_TABSTOP,
+                126 + (i as i32) * 33,
+                91,
+                30,
+                24,
+                (IDC_EMO_BASE as usize) + i,
+            );
+        }
+
+        // BS_AUTORADIOBUTTON = 0x0009, WS_GROUP = 0x00020000
+        let radio_retro = mk_ctrl(
+            "BUTTON",
+            "Estética Retro años 50 (Marquesina con luces)",
+            WS_TABSTOP | 0x0009 | 0x0002_0000,
+            14,
+            126,
+            360,
+            20,
+            IDC_RADIO_RETRO as usize,
+        );
+        let radio_static = mk_ctrl(
+            "BUTTON",
+            "Texto Estático (Limpio y fijo)",
+            WS_TABSTOP | 0x0009,
+            14,
+            148,
+            360,
+            20,
+            IDC_RADIO_STATIC as usize,
+        );
+        let bm_setcheck = 0x00F1u32;
+        SendMessageW(radio_retro, bm_setcheck, if is_retro { 1 } else { 0 }, 0);
+        SendMessageW(radio_static, bm_setcheck, if !is_retro { 1 } else { 0 }, 0);
+
+        // BS_DEFPUSHBUTTON = 0x0001
+        mk_ctrl(
+            "BUTTON",
+            "Guardar y Mostrar",
+            WS_TABSTOP | 0x0001,
+            174,
+            178,
+            124,
+            28,
+            IDC_BTN_SAVE as usize,
+        );
+        mk_ctrl(
+            "BUTTON",
+            "Cancelar",
+            WS_TABSTOP,
+            306,
+            178,
+            86,
+            28,
+            IDC_BTN_CANCEL as usize,
+        );
+
+        TEXT_EDITOR.with(|cell| {
+            *cell.borrow_mut() = Some(TextEditorCtx {
+                hwnd,
+                edit_hwnd,
+                radio_retro,
+                radio_static,
+                st_rc: Rc::clone(st_rc),
+            });
+        });
+        SetForegroundWindow(hwnd);
+        SetFocus(edit_hwnd);
     }
 }
