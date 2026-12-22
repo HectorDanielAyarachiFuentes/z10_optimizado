@@ -14,8 +14,8 @@ if not exist "%ROOT%\app\EVGA.exe" (
     if "%SILENT%"=="0" pause
     exit /b 1
 )
-if not exist "%ROOT%\lcd\runtime\pythonw.exe" (
-    echo [ERROR] No se encontro el runtime portable "%ROOT%\lcd\runtime\pythonw.exe".
+if not exist "%ROOT%\lcd\z10_lcd.exe" (
+    echo [ERROR] No se encontro "%ROOT%\lcd\z10_lcd.exe".
     if "%SILENT%"=="0" pause
     exit /b 1
 )
@@ -35,13 +35,13 @@ if exist "%APPDATA%\EVGA\GamingKeyboard\TimerSetting\" rmdir "%APPDATA%\EVGA\Gam
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$r=$env:Z10_ROOT; Get-ChildItem -LiteralPath $r -Recurse -File -ErrorAction SilentlyContinue | Unblock-File -ErrorAction SilentlyContinue" >nul 2>&1
 
 echo [2/4] Actualizando acceso directo unificado para esta PC...
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$r=$env:Z10_ROOT; Remove-Item -LiteralPath (Join-Path $r 'EVGA Z10 Unleash.lnk'), (Join-Path $r 'Z10 LCD Optimizado.lnk') -ErrorAction SilentlyContinue; $sh=New-Object -ComObject WScript.Shell; $s=$sh.CreateShortcut((Join-Path $r 'EVGA Z10 Optimizado.lnk')); $s.TargetPath=(Join-Path $r 'lcd\runtime\pythonw.exe'); $s.Arguments=('\"' + (Join-Path $r 'lcd\z10_lcd.pyw') + '\" --open-ui'); $s.WorkingDirectory=(Join-Path $r 'lcd'); $s.IconLocation=(Join-Path $r 'app\icon.ico,0'); $s.Save()"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$r=$env:Z10_ROOT; Remove-Item -LiteralPath (Join-Path $r 'EVGA Z10 Unleash.lnk'), (Join-Path $r 'Z10 LCD Optimizado.lnk') -ErrorAction SilentlyContinue; $sh=New-Object -ComObject WScript.Shell; $s=$sh.CreateShortcut((Join-Path $r 'EVGA Z10 Optimizado.lnk')); $s.TargetPath=(Join-Path $r 'lcd\z10_lcd.exe'); $s.Arguments='--open-ui'; $s.WorkingDirectory=(Join-Path $r 'lcd'); $s.IconLocation=(Join-Path $r 'app\icon.ico,0'); $s.Save()"
 if errorlevel 1 (
     echo [AVISO] No se pudieron actualizar los accesos directos .lnk.
 )
 
 echo [3/4] Configurando inicio automatico con Windows...
-reg add "HKCU\Software\Microsoft\Windows\CurrentVersion\Run" /v "Z10_LCD_Optimizado" /t REG_SZ /d "\"%ROOT%\lcd\runtime\pythonw.exe\" \"%ROOT%\lcd\z10_lcd.pyw\"" /f >nul
+reg add "HKCU\Software\Microsoft\Windows\CurrentVersion\Run" /v "Z10_LCD_Optimizado" /t REG_SZ /d "\"%ROOT%\lcd\z10_lcd.exe\"" /f >nul
 reg add "HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" /v "Z10_LCD_Optimizado" /t REG_BINARY /d 020000000000000000000000 /f >nul
 
 set "ADD_HID=S"
