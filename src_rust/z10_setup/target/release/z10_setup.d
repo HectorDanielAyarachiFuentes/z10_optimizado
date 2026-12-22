@@ -1,0 +1,1 @@
+C:\Users\Ramoncito\.antigravity-ide\z10\ optimizado\src_rust\z10_setup\target\release\z10_setup.exe: C:\Users\Ramoncito\.antigravity-ide\z10\ optimizado\src_rust\z10_setup\payload.zip C:\Users\Ramoncito\.antigravity-ide\z10\ optimizado\src_rust\z10_setup\src\main.rs
